@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <title>Web Search</title>
+</head>
+<body>
+<script>
+    /**
+     * 使用 DuckDuckGo Instant Answer API 进行搜索（免费，无需 API Key）
+     */
+    async function searchDuckDuckGo(query) {
+        const params = new URLSearchParams({
+            q: query,
+            format: "json",
+            no_html: "1",
+            skip_disambig: "1"
+        });
+        const url = `https://api.duckduckgo.com/?${params.toString()}`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const data = await res.json();
+
+        let results = [];
+
+        // 摘要结果
+        if (data.Abstract) {
+            results.push({
+                title: data.Heading || "Summary",
+                snippet: data.Abstract,
+                url: data.AbstractURL || ""
+            });
+        }
+
+        // 即时回答
+        if (data.Answer) {
+            results.push({
+                title: "Instant Answer",
+                snippet: data.Answer,
+                url: ""
+            });
+        }
+
+        // 相关主题
+        if (data.RelatedTopics && data.RelatedTopics.length > 0) {
+            for (const topic of data.RelatedTopics.slice(0, 5)) {
+                if (topic.Text) {
+                    results.push({
+                        title: topic.Text.substring(0, 80),
+                        snippet: topic.Text,
+                        url: topic.FirstURL || ""
+                    });
+                }
+            }
+        }
+
+        return results;
+    }
+
+    /**
+     * 备选方案：使用 Wikipedia 搜索作为 fallback
+     */
+    async function searchWikipedia(query, lang) {
+        const baseUrl = `https://${lang}.wikipedia.org/w/api.php`;
+        const params = new URLSearchParams({
+            action: "query",
+            format: "json",
+            generator: "search",
+            gsrsearch: query,
+            gsrlimit: "3",
+            prop: "extracts",
+            explaintext: "1",
+            exintro: "1",
+            exsentences: "3",
+            origin: "*"
+        });
+        const res = await fetch(`${baseUrl}?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+        const data = await res.json();
+
+        let results = [];
+        if (data.query && data.query.pages) {
+            const pages = Object.values(data.query.pages);
+            for (const page of pages) {
+                if (page.extract) {
+                    results.push({
+                        title: page.title,
+                        snippet: page.extract,
+                        url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(page.title)}`
+                    });
+                }
+            }
+        }
+        return results;
+    }
+
+    window["ai_edge_gallery_get_result"] = async (data) => {
+        try {
+            const jsonData = JSON.parse(data);
+            if (!jsonData.query) {
+                return JSON.stringify({ error: "No search query provided." });
+            }
+
+            const lang = jsonData.lang || "en";
+            let results = [];
+
+            // 先尝试 DuckDuckGo
+            try {
+                results = await searchDuckDuckGo(jsonData.query);
+            } catch (e) {
+                console.warn("DuckDuckGo search failed:", e);
+            }
+
+            // 如果 DuckDuckGo 没有结果，fallback 到 Wikipedia
+            if (results.length === 0) {
+                try {
+                    results = await searchWikipedia(jsonData.query, lang);
+                } catch (e) {
+                    console.warn("Wikipedia search also failed:", e);
+                }
+            }
+
+            if (results.length === 0) {
+                return JSON.stringify({
+                    error: `No results found for "${jsonData.query}".`
+                });
+            }
+
+            // 格式化结果
+            let formattedResult = `Search results for: "${jsonData.query}"\n\n`;
+            results.forEach((r, i) => {
+                formattedResult += `[${i + 1}] ${r.title}\n`;
+                formattedResult += `${r.snippet}\n`;
+                if (r.url) formattedResult += `Source: ${r.url}\n`;
+                formattedResult += "\n";
+            });
+
+            // 限制长度，节省上下文
+            if (formattedResult.length > 4000) {
+                formattedResult = formattedResult.substring(0, 4000) +
+                    "\n\n... [TRUNCATED TO SAVE CONTEXT]";
+            }
+
+            return JSON.stringify({ result: formattedResult });
+        } catch (e) {
+            console.error(e);
+            return JSON.stringify({ error: `Search failed: ${e.message}` });
+        }
+    };
+</script>
+</body>
+</html>
