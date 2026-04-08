@@ -1,6 +1,9 @@
 ---
 name: web-search
 description: Search the web for real-time information about any topic, news, events, or facts.
+metadata:
+  require-secret: true
+  require-secret-description: "Enter your Google Custom Search API Key (format: API_KEY|||SEARCH_ENGINE_ID, e.g. AIzaSyXXX|||a1b2c3d4e5f). Get free API key at https://developers.google.com/custom-search/v1/overview and create Search Engine at https://programmablesearchengine.google.com/"
 ---
 
 # Web Search
